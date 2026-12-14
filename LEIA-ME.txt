@@ -1,0 +1,95 @@
+PIXEL PRIME - PROJETO COMMUNITY HUB - PARTE 3
+Registo, autenticação e gestão de sessões (PHP + MySQL + PDO)
+================================================================
+
+COMO EXECUTAR (XAMPP)
+1. Copia a pasta "pixelprime" para C:\xampp\htdocs\
+2. No painel do XAMPP, inicia o Apache e o MySQL.
+3. Cria a base de dados (ver o ponto seguinte).
+4. Abre http://localhost/pixelprime/
+
+CRIAR A BASE DE DADOS NO phpMyAdmin (http://localhost/phpmyadmin)
+  Forma A (a mais rápida): separador "Importar" > Escolher ficheiro > sql/pixelprime.sql > Executar.
+                            Isto cria a base de dados "pixelprime" e a tabela "utilizadores".
+  Forma B (à mão):
+    1. Clica em "Nova", escreve o nome  pixelprime  e escolhe a colação  utf8mb4_unicode_ci > Criar.
+    2. Seleciona a base de dados criada, abre o separador "SQL", cola o CREATE TABLE que está em
+       sql/pixelprime.sql e clica em Executar.
+
+LIGAR A BASE DE DADOS AO PROJETO
+  A ligação (PDO) está em includes/db.php e usa os dados de includes/config.php:
+      DB_HOST  'localhost'    DB_NAME  'pixelprime'    DB_USER  'root'    DB_PASS  ''
+  Se deres outro nome à base de dados, ou o teu MySQL tiver outro utilizador/palavra-passe,
+  altera SÓ o includes/config.php. A tabela deve chamar-se "utilizadores" e ter as colunas do
+  ficheiro sql/pixelprime.sql (o código usa esses nomes).
+
+  Se a ligação falhar, a página diz o que verificar:
+      - "Não foi possível contactar o MySQL"  -> liga o MySQL no painel do XAMPP
+      - "A base de dados ... não existe"      -> cria-a no phpMyAdmin (ponto anterior)
+      - "O MySQL recusou o utilizador..."     -> confirma DB_USER e DB_PASS em config.php
+      - "A tabela ... não existe"             -> cria a tabela (ponto anterior)
+
+ESTRUTURA
+  index.php        Página inicial (loja) - o login abre numa janela (modal)
+  registo.php      Criar conta (validação no navegador e no servidor)
+  login.php        Página de login (também recebe o formulário da janela da página inicial)
+  logout.php       Termina a sessão (só por POST com token CSRF)
+  conta.php        PÁGINA RESERVADA: dados da conta (exige sessão iniciada)
+  finalizar.php    FUNCIONALIDADE RESERVADA: finalizar compra (exige sessão + token CSRF)
+  includes/        config.php (dados da BD), db.php (ligação PDO), auth.php (sessões/CSRF/flash),
+                   validacao.php, cabecalho.php, rodape.php, modal_login.php
+  sql/             pixelprime.sql
+  css/ js/ imagens/
+
+O QUE FOI IMPLEMENTADO (PDF, ponto 2)
+  2.1 Base de dados e registo
+      - Tabela "utilizadores" com índices UNIQUE em email e utilizador.
+      - Ligação por PDO (includes/db.php), com exceções e prepared statements reais.
+      - Registo com validação no servidor (includes/validacao.php) e no navegador (js/registo.js).
+      - Palavra-passe guardada com password_hash() (nunca em texto).
+      - Registos duplicados impedidos (verificação prévia + UNIQUE na base de dados).
+      - Mensagens de sucesso e de erro (por campo).
+  2.2 Autenticação
+      - Formulário de login integrado (janela na página inicial + página login.php).
+      - Os campos do login são validados pelo navegador (required, type="email", pattern) e,
+        sobretudo, pelo servidor; o login não depende de JavaScript.
+      - Credenciais verificadas na base de dados; palavra-passe validada com password_verify().
+      - Mensagem genérica quando falha ("Email ou palavra-passe incorretos."), para não
+        revelar quais os emails que existem.
+  2.3 Sessões
+      - session_start() em iniciar_sessao(), com cookie HttpOnly e SameSite=Lax.
+      - $_SESSION['utilizador_id'], ['utilizador'] e ['nome'] identificam o utilizador.
+      - Interface adaptada ao estado da sessão (ver abaixo) e identificação "Olá, utilizador".
+      - Logout: apaga $_SESSION, o cookie e a sessão no servidor.
+      - Depois do logout, conta.php e finalizar.php deixam de estar acessíveis.
+
+DECISÕES DE COERÊNCIA (PDF, ponto 3)
+  - Página de registo: NÃO tem formulário de login; só a ligação "Já tens conta? Inicia sessão".
+  - Utilizador autenticado: deixa de ver "Iniciar sessão"/"Criar conta"; vê "Olá, utilizador",
+    o ícone de perfil (A minha conta) e "Sair". Se tentar abrir registo.php ou login.php, é reencaminhado.
+  - Antes da autenticação: pode ver o catálogo, mas não adicionar ao carrinho nem comprar;
+    ao tentar, aparece o pedido de login (e, depois de entrar, o jogo é adicionado).
+  - Página reservada sem sessão (conta.php): vai para login.php com a mensagem
+    "Tens de iniciar sessão para aceder a essa página." e, depois do login, volta à página pedida.
+  - O carrinho pertence ao utilizador com sessão e só é acessível com sessão iniciada.
+
+SEGURANÇA
+  - Consultas preparadas (PDO) em todas as operações: sem SQL injection.
+  - password_hash()/password_verify() + password_needs_rehash().
+  - session_regenerate_id(true) no login (contra "session fixation") e use_strict_mode.
+  - Token CSRF em todos os formulários e em finalizar.php.
+  - Todo o texto escrito pelo utilizador é escapado ao mostrar (função e()), contra XSS.
+  - Redirecionamento após login só para páginas internas conhecidas (contra "open redirect").
+  - Limite de tentativas de login: 5 falhas por sessão -> bloqueio de 60 segundos.
+  - includes/ e sql/ protegidos com .htaccess (Apache) contra acesso direto.
+  - Erros técnicos vão para o registo do servidor (error_log); o utilizador vê mensagens genéricas.
+
+COMO TESTAR (PDF, ponto 5)
+  1. Registo de novo utilizador ........ registo.php -> preencher -> mensagem de sucesso no login
+  2. Email/utilizador já existente ..... registar de novo com os mesmos dados
+  3. Dados inválidos ................... deixar campos vazios, data futura, palavra-passe fraca...
+  4. Login correto ..................... login.php ou botão "Iniciar sessão"
+  5. Login incorreto ................... palavra-passe errada
+  6. Opções do utilizador autenticado .. "Olá, ...", ícone de perfil, "Sair"
+  7. Logout ............................ botão "Sair"; a interface volta ao estado inicial
+  8. Acesso reservado sem sessão ....... abrir conta.php sem ter iniciado sessão
